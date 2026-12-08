@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+.pytest_cache/
+*.py[cod]
+artifacts/
+.idea/
+.vscode/
+.DS_Store
+service/gate-simulator/node_modules/
+service/aqa-shop.jar

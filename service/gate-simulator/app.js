@@ -1,0 +1,20 @@
+const fs = require('fs');
+const express = require('express');
+const uuidv4 = require('uuid/v4');
+
+const data = JSON.parse(fs.readFileSync('data.json', 'UTF-8'));
+
+const server = express();
+server.use(express.json());
+
+server.post(['/payment', '/credit'], (req, res) => {
+  const {body: {number}} = req;
+  const [item] = data.filter(o => o.number === number);
+  if (item === undefined) {
+    res.status(400).end();
+    return;
+  }
+  res.send({id: uuidv4(), status: item.status});
+});
+
+server.listen(process.env.PORT || 9999);
