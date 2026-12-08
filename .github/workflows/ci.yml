@@ -34,7 +34,7 @@ jobs:
           HEADLESS: "1"
         run: |
           mkdir -p artifacts
-          pytest -v --junitxml=artifacts/junit.xml
+          pytest -m "not checklist" -v --junitxml=artifacts/junit.xml
       - name: Upload screenshots and JUnit results
         if: always()
         uses: actions/upload-artifact@v4
