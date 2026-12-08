@@ -1,7 +1,8 @@
-"""Automated browser execution of the remaining manual checklist scenarios.
+"""Automated browser execution of manual checklist scenarios.
 
-Results are recorded per scenario for both payment and credit flows.
-These checks do not constitute a separate human-run test session.
+Each input is set once on a fresh form. The React masked inputs can restore
+previous values if a test fills a valid value and then tries to clear it.
+Tests therefore assert their own preconditions before submission.
 """
 from datetime import datetime
 
@@ -53,10 +54,18 @@ def test_invalid_inputs_are_rejected(browser, base_url, method, case, field, val
     page = form(browser, base_url, method)
     if value == "EXPIRED":
         value = f"{(datetime.now().year - 1) % 100:02d}"
-    page.fill_valid().fill(field, value).submit()
+    # Set the invalid value directly on a fresh form, without clear/retype.
+    page.fill_valid(**{field: value})
+    actual_value = page._input(field).get_attribute("value") or ""
+    normalized = lambda s: "".join(c for c in s if c.isdigit()) if field in ("number","month","year","cvc") else s
+    assert normalized(actual_value) == normalized(value), (
+        f"TEST SETUP: {method}/{case} entered {value!r} but input holds "
+        f"{actual_value!r}; do not classify as a product defect"
+    )
+    page.submit()
     result = page.validation_observation(field, timeout=5)
     assert result["error"], (
-        f"{method}/{case}: invalid {field}={value!r} did not show an error; "
+        f"{method}/{case}: invalid {field}={actual_value!r} did not show an error; "
         f"submission started={result['submitting']}"
     )
 
