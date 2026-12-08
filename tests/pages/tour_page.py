@@ -1,12 +1,19 @@
-"""Page Object for the AQA Shop card form using stable label-based selectors."""
+"""Page Object for AQA Shop using stable CSS classes from arui-feather.
+
+The application has no data-test-id attributes on card fields. Instead,
+each span.input contains a label span.input__top, input.input__control
+and (when needed) an error span.input__sub. Fields are selected by
+their visible label rather than XPath ancestry or document position.
+"""
 from datetime import datetime
+
+from selenium.common.exceptions import TimeoutException
 from selenium.webdriver.common.by import By
 from selenium.webdriver.support.ui import WebDriverWait
-from selenium.webdriver.support import expected_conditions as EC
 
 
 class TourPage:
-    FIELDS = {
+    FIELD_LABELS = {
         "number": "Номер карты",
         "month": "Месяц",
         "year": "Год",
@@ -17,31 +24,52 @@ class TourPage:
     def __init__(self, driver, base_url):
         self.driver = driver
         self.base_url = base_url.rstrip("/")
-        self.wait = WebDriverWait(driver, 15)
+        self.wait = WebDriverWait(driver, 20)
 
     def open(self):
         self.driver.get(self.base_url)
-        self.wait.until(EC.presence_of_element_located(
-            (By.XPATH, "//*[contains(text(),'Путешествие дня')]")))
+        self.wait.until(
+            lambda d: "Путешествие дня" in d.find_element(By.CSS_SELECTOR, "body").text,
+            message="Не открылась страница покупки тура",
+        )
         return self
+
+    def _button(self, caption, selector="button"):
+        def locate(driver):
+            for button in driver.find_elements(By.CSS_SELECTOR, selector):
+                if button.is_displayed() and button.is_enabled() and button.text.strip() == caption:
+                    return button
+            return False
+
+        return self.wait.until(locate, message=f"Не найдена активная кнопка «{caption}»")
 
     def choose(self, method="pay"):
-        text = "Купить в кредит" if method == "credit" else "Купить"
-        self.wait.until(EC.element_to_be_clickable(
-            (By.XPATH, f"//button[normalize-space(.)='{text}']"))).click()
-        self.wait.until(lambda d: bool(self._input("number")))
+        if method not in ("pay", "credit"):
+            raise ValueError(f"Неизвестный способ оплаты: {method}")
+        caption = "Купить в кредит" if method == "credit" else "Купить"
+        self._button(caption).click()
+        self.wait.until(
+            lambda d: bool(d.find_elements(By.CSS_SELECTOR, "form span.input input")),
+            message="Форма карты не появилась",
+        )
         return self
 
-    def _label(self, field):
-        label = self.FIELDS[field]
-        return self.wait.until(EC.presence_of_element_located(
-            (By.XPATH, f"//span[contains(@class,'input__top') and normalize-space(.)='{label}']")))
+    def _field_root(self, field):
+        if field not in self.FIELD_LABELS:
+            raise ValueError(f"Неизвестное поле: {field}")
+        target = self.FIELD_LABELS[field]
 
-    def _root(self, field):
-        return self._label(field).find_element(By.XPATH, "../..")
+        def locate(driver):
+            for root in driver.find_elements(By.CSS_SELECTOR, "form span.input"):
+                labels = root.find_elements(By.CSS_SELECTOR, "span.input__top")
+                if labels and labels[0].text.strip() == target:
+                    return root
+            return False
+
+        return self.wait.until(locate, message=f"Не найдено поле «{target}»")
 
     def _input(self, field):
-        return self._root(field).find_element(By.CSS_SELECTOR, "input")
+        return self._field_root(field).find_element(By.CSS_SELECTOR, "input.input__control")
 
     def fill(self, field, value):
         control = self._input(field)
@@ -55,37 +83,52 @@ class TourPage:
         if year is None:
             year = f"{(datetime.now().year + 1) % 100:02d}"
         for field, value in {
-            "number": number, "month": month, "year": year,
-            "holder": holder, "cvc": cvc,
+            "number": number,
+            "month": month,
+            "year": year,
+            "holder": holder,
+            "cvc": cvc,
         }.items():
             self.fill(field, value)
         return self
 
     def submit(self):
-        self.wait.until(EC.element_to_be_clickable(
-            (By.XPATH, "//button[contains(normalize-space(.), 'Продолжить')]"))).click()
+        self._button("Продолжить", selector="form button").click()
         return self
 
     def field_error(self, field):
-        errors = self._root(field).find_elements(By.CSS_SELECTOR, "span[class*='input__sub']")
-        return " ".join(x.text.strip() for x in errors if x.is_displayed()).strip()
+        errors = self._field_root(field).find_elements(By.CSS_SELECTOR, "span.input__sub")
+        return " ".join(node.text.strip() for node in errors if node.is_displayed()).strip()
 
-    def wait_for_field_error(self, field, timeout=4):
-        return WebDriverWait(self.driver, timeout).until(lambda d: self.field_error(field))
+    def is_submitting(self):
+        return bool(self.driver.find_elements(By.CSS_SELECTOR, "form fieldset[disabled]"))
 
-    def wait_for_outcome(self, timeout=25):
-        selectors = {
-            "APPROVED": "Операция одобрена Банком.",
-            "DECLINED": "Ошибка! Банк отказал в проведении операции.",
-        }
+    def validation_observation(self, field, timeout=5):
+        """Wait for a validation error OR observe that invalid data was submitted."""
+        def inspect(_driver):
+            error = self.field_error(field)
+            submitting = self.is_submitting()
+            if error or submitting:
+                return {"error": error, "submitting": submitting}
+            return False
 
-        def current_status(_driver):
-            found = []
-            for status, phrase in selectors.items():
-                els = self.driver.find_elements(
-                    By.XPATH, f"//*[normalize-space(.)='{phrase}']")
-                if any(e.is_displayed() for e in els):
-                    found.append(status)
-            return found[0] if found else False
+        try:
+            return WebDriverWait(self.driver, timeout).until(inspect)
+        except TimeoutException:
+            return {"error": self.field_error(field), "submitting": self.is_submitting()}
 
-        return WebDriverWait(self.driver, timeout).until(current_status)
+    def wait_for_outcome(self, timeout=30):
+        # The application's bank request is randomly delayed for 1-10 seconds.
+        def detect(driver):
+            for notice in driver.find_elements(By.CSS_SELECTOR, "div.notification_visible"):
+                if not notice.is_displayed():
+                    continue
+                if "Ошибка! Банк отказал в проведении операции." in notice.text:
+                    return "DECLINED"
+                if "Операция одобрена Банком." in notice.text:
+                    return "APPROVED"
+            return False
+
+        return WebDriverWait(self.driver, timeout).until(
+            detect, message="За 30 секунд не появилось уведомление о результате операции",
+        )
