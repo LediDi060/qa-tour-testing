@@ -30,13 +30,26 @@ pytest -m defect -v
 HEADLESS=0 pytest -v
 ```
 
-Проект содержит 2 smoke-теста и 4 регрессионные проверки: отказ банка, месяц 00, владелец из цифр, ошибочное сообщение у владельца при пустом CVC. Используются Pytest, Selenium и Page Object Model. Скриншоты падений автоматически попадают в `artifacts/screenshots/`.
+Проект содержит 2 smoke-теста и 4 регрессионные проверки; используются Pytest, Selenium и Page Object Model. Скриншоты падений автоматически сохраняются в `artifacts/screenshots/`.
 
-## Документация и дефекты
+### Результаты CI
 
-- [Чек-лист](docs/manual-test-checklist.md)
-- [Проверка исходных материалов и ограничения](docs/verification.md)
-- [Issues](https://github.com/LediDi060/qa-tour-testing/issues) — отчёты о дефектах (статус воспроизведения указывается в каждом отчёте)
-- [GitHub Actions](https://github.com/LediDi060/qa-tour-testing/actions) — CI при каждом push
+[Первый подтверждённый прогон](https://github.com/LediDi060/qa-tour-testing/actions/runs/48166500425): сервис и шлюз успешно запущены в Docker, **2 smoke-теста пройдены, 4 теста на дефекты упали**, ошибок настройки окружения в JUnit нет. Это ожидаемый красный статус для задания. В шаге Actions «qa-test-evidence» доступны отчёт `junit.xml` и четыре скриншота.
 
-`ci.yml` поднимает контейнеры, дожидается ответа приложения, запускает браузерные тесты и сохраняет JUnit/XML и скриншоты как артефакт. Наличие красной сборки подтверждается только выполненным прогоном GitHub Actions.
+## Найденные дефекты
+
+| № | Сценарий | GitHub Issue | Автотест |
+|---|---|---|---|
+| 1 | Отклонённая карта отображается как успешная оплата | [#1](https://github.com/LediDi060/qa-tour-testing/issues/1) | `test_declined_payment_must_show_bank_refusal` |
+| 2 | Месяц действия карты `00` принимается | [#2](https://github.com/LediDi060/qa-tour-testing/issues/2) | `test_month_zero_must_show_validation_error` |
+| 3 | Владелец карты из цифр принимается | [#3](https://github.com/LediDi060/qa-tour-testing/issues/3) | `test_numeric_holder_must_show_validation_error` |
+| 4 | Пустой CVC вызывает ошибку заполненного владельца | [#4](https://github.com/LediDi060/qa-tour-testing/issues/4) | `test_blank_cvc_must_not_mark_valid_holder_as_invalid` |
+
+- [Чек-лист ручного тестирования](docs/manual-test-checklist.md)
+- [Отчёт о проверке](docs/verification.md)
+- [GitHub Actions](https://github.com/LediDi060/qa-tour-testing/actions)
+- [Скриншоты тестов](https://github.com/LediDi060/qa-tour-testing/tree/evidence/screenshots)
+
+## CI/CD
+
+Workflow `.github/workflows/ci.yml` запускается на push в main, а также на pull request и вручную. Он собирает Docker-окружение, дожидается ответа приложения, запускает Selenium, сохраняет JUnit/XML и скриншоты в артефакт и публикует изображения в отдельную ветку `evidence` для иллюстраций Issues. Статус `failed` вызван четырьмя проверками известных дефектов.

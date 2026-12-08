@@ -1,8 +1,12 @@
 name: UI regression
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   ui-tests:
@@ -13,6 +17,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+      - name: Record browser environment
+        run: |
+          echo "Runner: $RUNNER_OS"
+          google-chrome --version
+          python --version
       - name: Install Python dependencies
         run: python -m pip install -r requirements.txt
       - name: Build and start services
@@ -33,6 +42,24 @@ jobs:
           name: qa-test-evidence
           path: artifacts/
           if-no-files-found: warn
+      - name: Publish screenshots for bug reports
+        if: always() && github.ref == 'refs/heads/main'
+        run: |
+          if ! ls artifacts/screenshots/*.png >/dev/null 2>&1; then
+            echo "No screenshots available."
+            exit 0
+          fi
+          mkdir -p /tmp/qa-screenshots
+          cp artifacts/screenshots/*.png /tmp/qa-screenshots/
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout --orphan evidence
+          git rm -rf . > /dev/null
+          mkdir -p screenshots
+          cp /tmp/qa-screenshots/*.png screenshots/
+          git add screenshots/
+          git commit -m "Update screenshots from browser regression"
+          git push --force origin HEAD:refs/heads/evidence
       - name: Show logs on failure
         if: failure()
         run: docker compose logs --tail=100
