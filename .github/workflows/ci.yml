@@ -42,6 +42,12 @@ jobs:
           name: qa-test-evidence
           path: artifacts/
           if-no-files-found: warn
+      - name: Show logs on failure
+        if: failure()
+        run: docker compose logs --tail=100
+      - name: Stop services
+        if: always()
+        run: docker compose down -v
       - name: Publish screenshots for bug reports
         if: always() && github.ref == 'refs/heads/main'
         run: |
@@ -60,9 +66,3 @@ jobs:
           git add screenshots/
           git commit -m "Update screenshots from browser regression"
           git push --force origin HEAD:refs/heads/evidence
-      - name: Show logs on failure
-        if: failure()
-        run: docker compose logs --tail=100
-      - name: Stop services
-        if: always()
-        run: docker compose down -v
